@@ -182,7 +182,6 @@ mapping: dict[str, TuyaBLECategoryValveMapping] = {
                         key:"smart_tap"
                         device_class="water",
                         reports_position=False,
-                        
                     ),
                 ),
             ]
