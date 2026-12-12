@@ -5,11 +5,16 @@
     {
       "connectable": true,
       "service_data_uuid": "0000a201-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "connectable": true,
+      "service_data_uuid": "0000fd50-0000-1000-8000-00805f9b34fb"
     }
   ],
   "codeowners": ["@Square-Spade"],
   "config_flow": true,
   "dependencies": ["bluetooth_adapters"],
+  "requirements": ["pycryptodome==3.20.0"],
   "documentation": "https://github.com/Square-Spade/Tuya-BLE",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/{{cookiecutter.github_user}}/{{cookiecutter.project_name}}/issues",

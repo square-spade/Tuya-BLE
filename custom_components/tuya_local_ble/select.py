@@ -12,6 +12,7 @@ from homeassistant.components.select import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -129,7 +130,97 @@ mapping: dict[str, TuyaBLECategorySelectMapping] = {
                         entity_category=EntityCategory.CONFIG,
                     ),
                 ),
-            ]
+                TuyaBLESelectMapping(
+                    dp_id=68,
+                    description=SelectEntityDescription(
+                        key="special_function",
+                        name="Calibrate mode",
+                        options=[
+                            "function1",
+                            "function2",
+                            "function3",
+                            "function4",
+                        ],
+                        entity_category=EntityCategory.CONFIG,
+                    ),
+                ),
+            ],
+            "hc7n0urm":  # Raykube A1 Ultra / A1 Pro Max TuyaOS FD50 lock
+            [
+                TuyaBLESelectMapping(
+                    dp_id=31,
+                    description=SelectEntityDescription(
+                        key="beep_volume",
+                        options=[
+                            "mute",
+                            "low",
+                            "normal",
+                            "high",
+                        ],
+                        entity_category=EntityCategory.CONFIG,
+                    ),
+                ),
+                TuyaBLESelectMapping(
+                    dp_id=48,
+                    description=SelectEntityDescription(
+                        key="lock_direction",
+                        options=[
+                            "clockwise",
+                            "anticlockwise",
+                        ],
+                        entity_category=EntityCategory.CONFIG,
+                    ),
+                ),
+            ],
+            "ikphogdj":  # HL Knob-2, TuyaOS FD50 transport
+            [
+                # dp 31 (beep_volume) confirmed present in cloud DP schema.
+                # dp 48 (lock_direction) confirmed NOT a valid datapoint for
+                # this product - not present in cloud properties, removed.
+                TuyaBLESelectMapping(
+                    dp_id=31,
+                    description=SelectEntityDescription(
+                        key="beep_volume",
+                        options=[
+                            "mute",
+                            "low",
+                            "normal",
+                            "high",
+                        ],
+                        entity_category=EntityCategory.CONFIG,
+                    ),
+                ),
+            ],
+            "nglqaett":  # HTMCKM5 B5
+            [
+                TuyaBLESelectMapping(
+                    dp_id=31,
+                    description=SelectEntityDescription(
+                        key="beep_volume",
+                        options=[
+                            "mute",
+                            "high",
+                        ],
+                        entity_category=EntityCategory.CONFIG,
+                    ),
+                ),
+            ],
+            "2ufqcqqi":  # K5 Smart Key Box, TuyaOS FD50
+            [
+                TuyaBLESelectMapping(
+                    dp_id=31,
+                    description=SelectEntityDescription(
+                        key="beep_volume",
+                        options=[
+                            "mute",
+                            "low",
+                            "normal",
+                            "high",
+                        ],
+                        entity_category=EntityCategory.CONFIG,
+                    ),
+                ),
+            ],
         }
     ),
     "szjqr": TuyaBLECategorySelectMapping(
@@ -242,6 +333,30 @@ mapping: dict[str, TuyaBLECategorySelectMapping] = {
             ],
         },
     ),
+    "ggq": TuyaBLECategorySelectMapping(
+        products={
+            "qycalacn": [  # Hoselink Dual-Outlet Tap Timer
+                TuyaBLESelectMapping(
+                    dp_id=117,
+                    description=SelectEntityDescription(
+                        key="weather_delay",
+                        icon="mdi:weather-rainy",
+                        options=["off", "1", "2", "3", "4", "5", "6", "7"],
+                        entity_category=EntityCategory.CONFIG,
+                    ),
+                ),
+                TuyaBLESelectMapping(
+                    dp_id=114,
+                    description=SelectEntityDescription(
+                        key="weather_delay2",
+                        icon="mdi:weather-rainy",
+                        options=["off", "1", "2", "3", "4", "5", "6", "7"],
+                        entity_category=EntityCategory.CONFIG,
+                    ),
+                ),
+            ],
+        },
+    ),
 }
 
 
@@ -273,32 +388,66 @@ class TuyaBLESelect(TuyaBLEEntity, SelectEntity):
         super().__init__(hass, coordinator, device, product, mapping.description)
         self._mapping = mapping
         self._attr_options = mapping.description.options
+        # Raykube volume/direction often lack a durable DP echo. Keep last known
+        # option so coordinator updates from lock reverse-sync do not wipe HA state.
+        self._sticky_option: str | None = None
+
+    def _is_raykube_sticky_select(self) -> bool:
+        if self._device.product_id == "hc7n0urm":
+            return self._mapping.dp_id in (31, 48)
+        if self._device.product_id == "ikphogdj":
+            return self._mapping.dp_id in (31, 48)
+        return False
+
+    def _option_from_datapoint(self) -> str | None:
+        datapoint = self._device.datapoints[self._mapping.dp_id]
+        if not datapoint:
+            return None
+        value = datapoint.value
+        try:
+            int_value = int(value)
+        except (TypeError, ValueError):
+            return value if isinstance(value, str) and value in self._attr_options else None
+        if 0 <= int_value < len(self._attr_options):
+            return self._attr_options[int_value]
+        return None
+
+    @property
+    def available(self) -> bool:
+        """Return if entity is available."""
+        if self._is_raykube_sticky_select():
+            return True
+        return super().available
 
     @property
     def current_option(self) -> str | None:
         """Return the selected entity option to represent the entity state."""
-        # Raw value
-        value: str | None = None
-        datapoint = self._device.datapoints[self._mapping.dp_id]
-        if datapoint:
-            value = datapoint.value
-            if value >= 0 and value < len(self._attr_options):
-                return self._attr_options[value]
-            else:
-                return value
+        option = self._option_from_datapoint()
+        if option is not None:
+            self._sticky_option = option
+            return option
+        if self._is_raykube_sticky_select() and self._sticky_option in self._attr_options:
+            return self._sticky_option
         return None
 
-    def select_option(self, value: str) -> None:
-        """Change the selected option."""
-        if value in self._attr_options:
-            int_value = self._attr_options.index(value)
-            datapoint = self._device.datapoints.get_or_create(
-                self._mapping.dp_id,
-                TuyaBLEDataPointType.DT_ENUM,
-                int_value,
-            )
-            if datapoint:
-                self._hass.create_task(datapoint.set_value(int_value))
+    async def async_select_option(self, option: str) -> None:
+        """Change the selected option and push local state immediately."""
+        if option not in self._attr_options:
+            return
+        int_value = self._attr_options.index(option)
+        datapoint = self._device.datapoints.get_or_create(
+            self._mapping.dp_id,
+            TuyaBLEDataPointType.DT_ENUM,
+            int_value,
+        )
+        if not datapoint:
+            return
+        await datapoint.set_value(int_value)
+        # Optimistic + sticky HA state: Raykube often ACKs V4 writes without
+        # echoing DP31/DP48, and later lock events can refresh entities without
+        # those DPs present.
+        self._sticky_option = option
+        self.async_write_ha_state()
 
 
 async def async_setup_entry(
@@ -308,6 +457,18 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Tuya BLE sensors."""
     data: TuyaBLEData = hass.data[DOMAIN][entry.entry_id]
+    if data.device.category == "ggq" and data.device.product_id == "qycalacn":
+        registry = er.async_get(hass)
+        for key in ("weather_delay", "weather_delay2"):
+            entity_id = registry.async_get_entity_id(
+                "select", DOMAIN, f"{data.device.device_id}-{key}"
+            )
+            if (
+                entity_id
+                and registry.async_get(entity_id).disabled_by
+                == er.RegistryEntryDisabler.INTEGRATION
+            ):
+                registry.async_update_entity(entity_id, disabled_by=None)
     mappings = get_mapping_by_device(data.device)
     entities: list[TuyaBLESelect] = []
     for mapping in mappings:

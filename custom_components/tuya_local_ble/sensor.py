@@ -14,7 +14,6 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
-    CONCENTRATION_PARTS_PER_MILLION,
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     # TEMP_CELSIUS,
@@ -24,6 +23,8 @@ from homeassistant.const import (
     UnitOfVolume,
     UnitOfTemperature,
     UnitOfTime,
+    UnitOfElectricPotential,
+    UnitOfRatio,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
@@ -42,6 +43,7 @@ from .const import (
     DOMAIN,
 )
 from .devices import TuyaBLEData, TuyaBLEEntity, TuyaBLEProductInfo
+from .schedule_sensor import WateringScheduleSensor, register_services
 from .tuya_ble import TuyaBLEDataPointType, TuyaBLEDevice
 
 _LOGGER = logging.getLogger(__name__)
@@ -131,7 +133,7 @@ mapping: dict[str, TuyaBLECategorySensorMapping] = {
                     description=SensorEntityDescription(
                         key="carbon_dioxide",
                         device_class=SensorDeviceClass.CO2,
-                        native_unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+                        native_unit_of_measurement=UnitOfRatio.PARTS_PER_MILLION,
                         state_class=SensorStateClass.MEASUREMENT,
                     ),
                 ),
@@ -144,6 +146,41 @@ mapping: dict[str, TuyaBLECategorySensorMapping] = {
                         device_class=SensorDeviceClass.HUMIDITY,
                         native_unit_of_measurement=PERCENTAGE,
                         state_class=SensorStateClass.MEASUREMENT,
+                    ),
+                ),
+            ]
+        }
+    ),
+    "ldcg": TuyaBLECategorySensorMapping(
+        products={
+            "poaanotz": [  # Briidea RV CO And Propane Gas Alarm
+                TuyaBLESensorMapping(
+                    dp_id=2,
+                    description=SensorEntityDescription(
+                        key="propane",
+                        icon="mdi:gas-cylinder",
+                        native_unit_of_measurement="%LEL",
+                        state_class=SensorStateClass.MEASUREMENT,
+                    ),
+                ),
+                TuyaBLESensorMapping(
+                    dp_id=8,
+                    description=SensorEntityDescription(
+                        key="carbon_monoxide",
+                        device_class=SensorDeviceClass.CO,
+                        native_unit_of_measurement=UnitOfRatio.PARTS_PER_MILLION,
+                        state_class=SensorStateClass.MEASUREMENT,
+                    ),
+                ),
+                TuyaBLESensorMapping(
+                    dp_id=4,
+                    coefficient=10.0,
+                    description=SensorEntityDescription(
+                        key="supply_voltage",
+                        device_class=SensorDeviceClass.VOLTAGE,
+                        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+                        state_class=SensorStateClass.MEASUREMENT,
+                        entity_category=EntityCategory.DIAGNOSTIC,
                     ),
                 ),
             ]
@@ -194,7 +231,130 @@ mapping: dict[str, TuyaBLECategorySensorMapping] = {
                         "mdi:battery-alert",
                     ],
                 ),
-            ]
+            ],
+            "y2yaegze":  # CTL20H SmartLock, TuyaOS FD50
+            [
+                TuyaBLEBatteryMapping(
+                    # DP8 is a 4-byte Tuya VALUE containing battery percentage.
+                    dp_id=8,
+                ),
+            ],
+            "hc7n0urm":  # Raykube A1 Ultra / A1 Pro Max TuyaOS FD50 lock
+            [
+                TuyaBLESensorMapping(
+                    dp_id=9,
+                    description=SensorEntityDescription(
+                        key="battery_state",
+                        icon="mdi:battery",
+                        device_class=SensorDeviceClass.ENUM,
+                        options=[
+                            BATTERY_STATE_HIGH,
+                            BATTERY_STATE_NORMAL,
+                            BATTERY_STATE_LOW,
+                            BATTERY_STATE_LOW,
+                        ],
+                    ),
+                    icons=[
+                        "mdi:battery-check",
+                        "mdi:battery-50",
+                        "mdi:battery-alert",
+                        "mdi:battery-alert",
+                    ],
+                ),
+            ],
+            "j3n6jw2y":  # model e1n2uw7o
+            [
+                TuyaBLEBatteryMapping(
+                    # dp 8 (residual_electricity), 0-100 %.
+                    dp_id=8,
+                ),
+            ],
+            "ikphogdj":  # HL Knob-2, TuyaOS FD50 lock
+            [
+                TuyaBLEBatteryMapping(
+                    # dp 8 (residual_electricity), confirmed via HCI capture:
+                    # spontaneous report on connect, value matched the app's
+                    # displayed battery % exactly.
+                    dp_id=8,
+                ),
+                TuyaBLESensorMapping(
+                    # dp 9 (battery_state enum) - present in cloud schema but
+                    # never observed being reported over BLE; kept in case it
+                    # shows up. dp 8 above is the confirmed-working one.
+                    dp_id=9,
+                    description=SensorEntityDescription(
+                        key="battery_state",
+                        icon="mdi:battery",
+                        device_class=SensorDeviceClass.ENUM,
+                        options=[
+                            BATTERY_STATE_HIGH,
+                            BATTERY_STATE_NORMAL,
+                            BATTERY_STATE_LOW,
+                            BATTERY_STATE_LOW,
+                        ],
+                    ),
+                    icons=[
+                        "mdi:battery-check",
+                        "mdi:battery-50",
+                        "mdi:battery-alert",
+                        "mdi:battery-alert",
+                    ],
+                ),
+                TuyaBLESensorMapping(
+                    # dp 12 (unlock_fingerprint). Confirmed via two HCI
+                    # captures with different fingers. This is the
+                    # fingerprint slot index used to unlockNo name mapping is 
+                    # availablelocally (that only exists in the app/cloud)
+                    dp_id=12,
+                    description=SensorEntityDescription(
+                        key="last_fingerprint_unlock_slot",
+                        icon="mdi:fingerprint",
+                        entity_category=EntityCategory.DIAGNOSTIC,
+                    ),
+                ),
+            ],
+            "nglqaett":  # B5 Lock
+            [
+                TuyaBLESensorMapping(
+                    dp_id=9,
+                    description=SensorEntityDescription(
+                        key="battery_state",
+                        icon="mdi:battery",
+                        device_class=SensorDeviceClass.ENUM,
+                        options=[
+                            BATTERY_STATE_HIGH,
+                            BATTERY_STATE_NORMAL,
+                            BATTERY_STATE_LOW,
+                            BATTERY_STATE_LOW,
+                        ],
+                    ),
+                    icons=[
+                        "mdi:battery-check",
+                        "mdi:battery-50",
+                        "mdi:battery-alert",
+                        "mdi:battery-alert",
+                    ],
+                ),
+            ],
+            "2ufqcqqi":  # K5 Smart Key Box, TuyaOS FD50
+            [
+                TuyaBLEBatteryMapping(
+                    # DP8 residual_electricity, 0-100 %. Reported spontaneously
+                    # in the FD50 V4 status snapshot on connect. (DP9
+                    # battery_state is in the cloud schema but is never reported
+                    # over BLE by this lock, so it is intentionally not mapped.)
+                    dp_id=8,
+                ),
+                TuyaBLESensorMapping(
+                    # DP36 auto_lock_time, seconds before the box relocks.
+                    dp_id=36,
+                    description=SensorEntityDescription(
+                        key="auto_lock_time",
+                        icon="mdi:timer-lock-outline",
+                        entity_category=EntityCategory.DIAGNOSTIC,
+                    ),
+                ),
+            ],
         }
     ),
     "szjqr": TuyaBLECategorySensorMapping(
@@ -362,6 +522,43 @@ mapping: dict[str, TuyaBLECategorySensorMapping] = {
                     ),
                 ),
             ],
+            "qycalacn": [  # Hoselink Dual-Outlet Tap Timer
+                TuyaBLEBatteryMapping(dp_id=11),
+                TuyaBLESensorMapping(
+                    dp_id=111,
+                    description=SensorEntityDescription(
+                        key="use_time_1",
+                        device_class=SensorDeviceClass.DURATION,
+                        native_unit_of_measurement=UnitOfTime.SECONDS,
+                        state_class=SensorStateClass.MEASUREMENT,
+                    ),
+                ),
+                TuyaBLESensorMapping(
+                    dp_id=110,
+                    description=SensorEntityDescription(
+                        key="use_time_2",
+                        device_class=SensorDeviceClass.DURATION,
+                        native_unit_of_measurement=UnitOfTime.SECONDS,
+                        state_class=SensorStateClass.MEASUREMENT,
+                    ),
+                ),
+                TuyaBLESensorMapping(
+                    dp_id=112,
+                    description=SensorEntityDescription(
+                        key="status_1",
+                        device_class=SensorDeviceClass.ENUM,
+                        options=["manual", "auto", "idle"],
+                    ),
+                ),
+                TuyaBLESensorMapping(
+                    dp_id=113,
+                    description=SensorEntityDescription(
+                        key="status_2",
+                        device_class=SensorDeviceClass.ENUM,
+                        options=["manual", "auto", "idle"],
+                    ),
+                ),
+            ],
         },
     ),
     "sfkzq": TuyaBLECategorySensorMapping(
@@ -486,7 +683,7 @@ async def async_setup_entry(
     """Set up the Tuya BLE sensors."""
     data: TuyaBLEData = hass.data[DOMAIN][entry.entry_id]
     mappings = get_mapping_by_device(data.device)
-    entities: list[TuyaBLESensor] = [
+    entities: list[SensorEntity] = [
         TuyaBLESensor(
             hass,
             data.coordinator,
@@ -508,4 +705,9 @@ async def async_setup_entry(
                     mapping,
                 )
             )
+    if data.device.category == "ggq" and data.device.product_id == "qycalacn":
+        entities.extend(
+            WateringScheduleSensor(hass, data, dp_id) for dp_id in (101, 102)
+        )
+        register_services()
     async_add_entities(entities)
